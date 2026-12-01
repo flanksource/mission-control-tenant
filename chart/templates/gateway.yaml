@@ -1,0 +1,74 @@
+{{- if .Values.gateway.enabled }}
+{{- $name := printf "mission-control-%s" .Release.Name }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    cert-manager.io/cluster-issuer: ingress-ca
+    {{- with .Values.gateway.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  gatewayClassName: {{ .Values.gateway.className }}
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: {{ .Values.domain | quote }}
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: {{ .Values.domain | quote }}
+      tls:
+        mode: Terminate
+        certificateRefs:
+          {{- /* Distinct from the Ingress's secret, so both can hold a certificate while they run side by side. */}}
+          - name: mission-control-gateway-tls-{{ .Release.Name }}
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}-https-redirect
+  namespace: {{ .Release.Namespace }}
+spec:
+  parentRefs:
+    - name: {{ $name }}
+      sectionName: http
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 308
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  parentRefs:
+    - name: {{ $name }}
+      sectionName: https
+  hostnames:
+    - {{ .Values.domain | quote }}
+  rules:
+    - backendRefs:
+        {{- if eq .Values.missionControl.authProvider "clerk" }}
+        - name: mission-control-x-mission-control-x-{{ .Release.Name }}
+          port: 8080
+        {{- else }}
+        - name: incident-manager-ui-x-mission-control-x-{{ .Release.Name }}
+          port: 80
+        {{- end }}
+      timeouts:
+        request: {{ .Values.gateway.requestTimeout }}
+{{- end }}
