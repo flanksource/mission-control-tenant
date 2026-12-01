@@ -6,6 +6,15 @@ tenantSlug: ""
 telemetryPushURL: https://telemetry.app.flanksource.com/push/topology
 database:
   provider: cnpg
+ingress:
+  enabled: true
+  annotations: {}
+gateway:
+  enabled: false
+  className: envoy
+  annotations: {}
+  # Envoy ends a route at 15s unless a timeout is set.
+  requestTimeout: 60s
 missionControl:
   authProvider: clerk
   clerkJWKSURL: ""
